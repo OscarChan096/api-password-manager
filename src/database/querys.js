@@ -27,6 +27,7 @@ export const querys = {
     updateCard:
         'UPDATE ' + schema + '.dataCards SET id_bank = $1, account_number = $2, date = $3, cvv = $4, nip = $5, app_user_name = $6, app_password = $7, type = $8 WHERE id = $9',
     updateUserAppPWD: 'UPDATE ' + schema + '.credenciales SET userpwd = $1, passpwd = $2 WHERE id = $3',
+    updatePinByUser: 'UPDATE ' + schema + '.credenciales SET passpwd = $1 WHERE userpwd = $2',
     updateEstatusPWDn: 'UPDATE ' + schema + '.estatusPWD SET nuevo = $1 WHERE id_pwd = $2',
     updateEstatusPWDa: 'UPDATE ' + schema + '.estatusPWD SET actualizado = $1 WHERE id_pwd = $2',
     updateEstatusPWDe: 'UPDATE ' + schema + '.estatusPWD SET eliminado = $1 WHERE id_pwd = $2',

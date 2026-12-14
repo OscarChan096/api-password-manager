@@ -1,6 +1,14 @@
-import { parse } from 'dotenv';
 import { pool, querys } from './../database';
 import { encrypt, decrypt, toCipherNew } from '../utilities/cifrado';
+
+/**
+ * Responde con un error 500 genérico sin exponer detalles internos.
+ * El mensaje real queda en los logs del servidor.
+ */
+const serverError = (res, error) => {
+    console.error(error);
+    res.status(500).json({ msg: 'Error interno del servidor.' });
+};
 
 // get
 const getPwds = async (req, res) => {
@@ -8,8 +16,7 @@ const getPwds = async (req, res) => {
         const result = await pool.query(querys.getPwds);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -19,21 +26,18 @@ const getPING = async (req, res) => {
         res.json(result.rows);
         console.log("PING result:", result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 
 const getById = async (req, res) => {
     try {
-        console.log("getById > ",req.params);
         const { id } = req.params;
         const result = await pool.query(querys.getById, [id]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -43,42 +47,36 @@ const getByTitle = async (req, res) => {
         const result = await pool.query(querys.getByTitle, [title + "%"]);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 const getByUser = async (req, res) => {
     try {
-        console.log("getByUser > ",req.params);
         const { user } = req.params;
         const result = await pool.query(querys.getByUser, [user + "%"]);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 const getByNameBank = async (req, res) => {
     try {
-        const { bank_name } = req.params;
-        const result = await pool.query(querys.getByNameBank, [bank_name + "%"]);
+        const { name } = req.params;
+        const result = await pool.query(querys.getByNameBank, [name + "%"]);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 const getCards = async (req, res) => {
-    //console.log(req.params);
     try {
         const result = await pool.query(querys.getCards);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -88,20 +86,21 @@ const getCardsById = async (req, res) => {
         const result = await pool.query(querys.getCardsByIdCards, [id]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 const getUAPWD = async (req, res) => {
-    //console.log("req:",req.params);
     try {
         const { userpwd } = req.params;
         const result = await pool.query(querys.getUserAppPWD, [userpwd]);
-        res.json(result.rows[0]);
+        const row = result.rows[0];
+        if (!row) return res.status(404).json({ msg: 'No encontrado.' });
+        // No exponer el campo passpwd
+        const { passpwd: _omit, ...safeRow } = row;
+        res.json(safeRow);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -110,31 +109,95 @@ const getEstatusPWD = async (req, res) => {
         const result = await pool.query(querys.getEstatusPWD);
         res.json(result.rows);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
+    }
+}
+
+/**
+ * Intenta descifrar `value`. Si no está cifrado (texto plano en BD),
+ * devuelve el valor sin modificar.
+ */
+const safePlain = (value) => {
+    try {
+        return decrypt(value);
+    } catch {
+        return value;
+    }
+};
+
+const changePinUAPWD = async (req, res) => {
+    try {
+        const { user, currentPin, newPin } = req.body;
+
+        if (!user || !currentPin || !newPin) {
+            return res.status(400).json({ msg: 'user, currentPin y newPin son requeridos.' });
+        }
+
+        const result = await pool.query(querys.getUserAppPWD, [user.toLowerCase()]);
+        const record = result.rows[0];
+
+        if (!record) {
+            return res.status(401).json({ msg: 'Credenciales incorrectas.' });
+        }
+
+        const plainPwd = safePlain(record.passpwd);
+
+        if (currentPin !== plainPwd) {
+            return res.status(401).json({ msg: 'Credenciales incorrectas.' });
+        }
+
+        const encryptedNew = encrypt(newPin);
+        await pool.query(querys.updatePinByUser, [encryptedNew, user.toLowerCase()]);
+
+        return res.status(200).json({ ok: true });
+    } catch (error) {
+        serverError(res, error);
+    }
+}
+
+const loginUAPWD = async (req, res) => {
+    try {
+        const { user, pin } = req.body;
+
+        if (!user || !pin) {
+            return res.status(400).json({ msg: 'user y pin son requeridos.' });
+        }
+
+        const result = await pool.query(querys.getUserAppPWD, [user.toLowerCase()]);
+        const record = result.rows[0];
+
+        if (!record) {
+            return res.status(401).json({ msg: 'Credenciales incorrectas.' });
+        }
+
+        const plainPwd = safePlain(record.passpwd);
+
+        if (pin !== plainPwd) {
+            return res.status(401).json({ msg: 'Credenciales incorrectas.' });
+        }
+
+        return res.status(200).json({ ok: true });
+    } catch (error) {
+        serverError(res, error);
     }
 }
 
 const cipher = (req, res) => {
-    try{
-        //console.log('req: ',req.query);
-        const {data, tipo} = req.query;
-        if(tipo === '0'){
-            res.json(encrypt(data));
+    try {
+        const { data, tipo } = req.query;
+        if (!data || tipo === undefined) {
+            return res.status(400).json({ msg: 'data y tipo son requeridos.' });
         }
-
-        if(tipo === '1'){
-            res.json(decrypt(data));
-        }
-    }catch(error){
-        res.status(500);
-        res.send(error.message);
+        if (tipo === '0') return res.json(encrypt(data));
+        if (tipo === '1') return res.json(decrypt(data));
+        return res.status(400).json({ msg: 'tipo debe ser 0 (cifrar) o 1 (descifrar).' });
+    } catch (error) {
+        serverError(res, error);
     }
 }
 
 // post
 const addPwd = async (req, res) => {
-    //console.log("REQ:",req.body);
     const { title, username, userpassword, fechmodif } = req.body;
 
     if (title == null || userpassword == null) {
@@ -146,8 +209,7 @@ const addPwd = async (req, res) => {
         let result = await pool.query(querys.addPwd, [titleLower, username, userpassword, fechmodif]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -155,7 +217,6 @@ const addCard = async (req, res) => {
     const { account_number, date, cvv, nip, app_user_name, app_password, type, id_bank } = req.body;
     let id_bank_aux = id_bank;
     let type_aux = type;
-    //console.log(`# account: ${account_number} | date: ${date} | cvv: ${cvv} | nip: ${nip} | app_user_name: ${app_user_name} | app_password: ${app_password} | type: ${type} | id_bank: ${id_bank}********`);
     if (account_number == null || date == null || cvv == null || nip == null) {
         return res.status(400).json({ msg: 'Bad request.' });
     }
@@ -168,22 +229,18 @@ const addCard = async (req, res) => {
         let result = await pool.query(querys.addCard, [account_number, date, cvv, nip, app_user_name, app_password, parseInt(type_aux), parseInt(id_bank_aux)]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
-        console.log("Error in addCard:", error.message);
+        serverError(res, error);
     }
 }
 
 const addEstatusPWD = async (req, res) => {
-    console.log("REQ:",req.body);
     const { ID_PWD, NUEVO, ACTUALIZADO, ELIMINADO } = req.body;
 
     try {
         let result = await pool.query(querys.addEstatusPWD, [ID_PWD, NUEVO, ACTUALIZADO, ELIMINADO]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -191,7 +248,6 @@ const addEstatusPWD = async (req, res) => {
 const updatePwd = async (req,res) => {
     const {id} = req.params;
     const {title, username, userpassword, fechmodif} = req.body;
-    console.log(`req.body: ${JSON.stringify(req.body)}`);
     if (title == null || userpassword == null) {
         return res.status(400).json({ msg: 'Bad request.' });
     }
@@ -200,9 +256,7 @@ const updatePwd = async (req,res) => {
         let result = await pool.query(querys.updatePwd, [title, username, userpassword, fechmodif, id]);
         res.json(result.rows[0]);
     }catch (error){
-        res.status(500);
-        res.send(error.message);
-        console.log("Error in updatePwd:", error.message);
+        serverError(res, error);
     }
 }
 
@@ -211,7 +265,6 @@ const updateCard = async (req,res) => {
     const { account_number, date, cvv, nip, app_user_name, app_password, type, id_bank } = req.body;
     let id_bank_aux = id_bank;
     let type_aux = type;
-    //console.log(`********** account: ${account_number} | date: ${date} | cvv: ${cvv} | nip: ${nip} | app_user_name: ${app_user_name} | app_password: ${app_password} | type: ${type} | id_bank: ${id_bank}********`);
     if (account_number == null || date == null || cvv == null || nip == null) {
         return res.status(400).json({ msg: 'Bad request.' });
     }
@@ -224,9 +277,7 @@ const updateCard = async (req,res) => {
         let result = await pool.query(querys.updateCard, [parseInt(id_bank_aux),account_number, date, cvv, nip, app_user_name, app_password, parseInt(type_aux), parseInt(id)]);
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500);
-        res.send(error.message);
-        console.log("Error in updateCard:", error.message);
+        serverError(res, error);
     }
 }
 
@@ -239,8 +290,7 @@ const deletePwd = async (req,res) =>{
         if(result.rowCount === 0) return res.sendStatus(400);
         return res.sendStatus(204);
     }catch(error){
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -252,22 +302,19 @@ const deleteCard = async (req,res) =>{
         if(result.rowCount === 0) return res.sendStatus(400);
         return res.sendStatus(204);
     }catch(error){
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
 const deleteEstatusPWDByIdPWD = async (req,res) =>{
     try{
-        console.log("deleteEstatusPWD > ",req.params);
         const { idpwd } = req.params;
         const result = await pool.query(querys.deleteEstatusPWD, [idpwd]);
         
         if(result.rowCount === 0) return res.sendStatus(400);
         return res.sendStatus(204);
     }catch(error){
-        res.status(500);
-        res.send(error.message);
+        serverError(res, error);
     }
 }
 
@@ -359,7 +406,7 @@ const migrateEncryption = async (req, res) => {
             results,
         });
     } catch (error) {
-        res.status(500).send(error.message);
+        serverError(res, error);
     }
 };
 
@@ -384,4 +431,6 @@ export const methods = {
     deleteEstatusPWDByIdPWD,
     cipher,
     migrateEncryption,
+    loginUAPWD,
+    changePinUAPWD,
 }

@@ -6,12 +6,11 @@ config();
 const { Pool } = pkg;
 
 const pool = new Pool({
-    //user: process.env.USER,
-    user: 'admin',
+    user: process.env.USER,
     password: process.env.PASSWORD,
-    host: process.env.SERVER,   // en PostgreSQL se usa 'host' en lugar de 'server'
+    host: process.env.SERVER,
     database: process.env.DATABASE,
-    port: process.env.DB_PORT || 5432, // puerto por defecto de PostgreSQL
+    port: parseInt(process.env.DB_PORT || process.env.PORT || '5432', 10),
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false
 });
 
